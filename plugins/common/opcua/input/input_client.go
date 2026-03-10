@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"encoding/base64"
+	"encoding/json"
 
 	"github.com/gopcua/opcua/ua"
 
@@ -415,6 +417,33 @@ func (o *OpcUAInputClient) UpdateNodeValue(nodeIdx int, d *ua.DataValue) {
 	o.LastReceivedData[nodeIdx].SourceTime = d.SourceTimestamp
 }
 
+func extensionObjectToJSON(eo *ua.ExtensionObject) string {
+	if eo == nil {
+		return `{"error":"nil_extension_object"}`
+	}
+
+	out := map[string]interface{}{
+		"type_id":       fmt.Sprint(eo.TypeID),
+		"encoding_mask": eo.EncodingMask,
+	}
+
+	switch v := eo.Value.(type) {
+	case []byte:
+		out["body_b64"] = base64.StdEncoding.EncodeToString(v)
+		out["body_len"] = len(v)
+	default:
+		out["value_type"] = fmt.Sprintf("%T", eo.Value)
+		out["value"] = fmt.Sprintf("%v", eo.Value)
+	}
+
+	b, err := json.Marshal(out)
+	if err != nil {
+		return fmt.Sprintf(`{"type_id":"%v","error":"json_marshal_failed"}`, eo.TypeID)
+	}
+
+	return string(b)
+}
+
 func (o *OpcUAInputClient) MetricForNode(nodeIdx int) telegraf.Metric {
 	nmm := &o.NodeMetricMapping[nodeIdx]
 	fields := make(map[string]interface{})
@@ -425,7 +454,13 @@ func (o *OpcUAInputClient) MetricForNode(nodeIdx int) telegraf.Metric {
 		tags[k] = v
 	}
 
-	fields[nmm.Tag.FieldName] = o.LastReceivedData[nodeIdx].Value
+	val := o.LastReceivedData[nodeIdx].Value
+
+	if eo, ok := val.(*ua.ExtensionObject); ok {
+		fields[nmm.Tag.FieldName] = extensionObjectToJSON(eo)
+	} else {
+		fields[nmm.Tag.FieldName] = val
+	}
 	fields["Quality"] = strings.TrimSpace(o.LastReceivedData[nodeIdx].Quality.Error())
 	if choice.Contains("DataType", o.Config.OptionalFields) {
 		fields["DataType"] = strings.Replace(o.LastReceivedData[nodeIdx].DataType.String(), "TypeID", "", 1)
