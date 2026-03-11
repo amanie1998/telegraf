@@ -403,10 +403,38 @@ func (o *OpcUAInputClient) UpdateNodeValue(nodeIdx int, d *ua.DataValue) {
 		return
 	}
 
-	if d.Value != nil {
-		o.LastReceivedData[nodeIdx].DataType = d.Value.Type()
+		if d.Value != nil {
+		o.Log.Debugf("Variant debug: node=%q variantType=%v valueType=%T value=%#v",
+			o.NodeMetricMapping[nodeIdx].Tag.FieldName,
+			d.Value.Type(),
+			d.Value.Value(),
+			d.Value.Value(),
+		)
 
+		o.LastReceivedData[nodeIdx].DataType = d.Value.Type()
 		o.LastReceivedData[nodeIdx].Value = d.Value.Value()
+
+		switch v := o.LastReceivedData[nodeIdx].Value.(type) {
+		case *ua.ExtensionObject:
+			o.Log.Debugf("UpdateNodeValue EO(ptr): node=%q encodingMask=%d typeId=%v valueType=%T value=%#v valueIsNil=%v",
+				o.NodeMetricMapping[nodeIdx].Tag.FieldName,
+				v.EncodingMask,
+				v.TypeID,
+				v.Value,
+				v.Value,
+				v.Value == nil,
+			)
+		case ua.ExtensionObject:
+			o.Log.Debugf("UpdateNodeValue EO(val): node=%q encodingMask=%d typeId=%v valueType=%T value=%#v valueIsNil=%v",
+				o.NodeMetricMapping[nodeIdx].Tag.FieldName,
+				v.EncodingMask,
+				v.TypeID,
+				v.Value,
+				v.Value,
+				v.Value == nil,
+			)
+		}
+
 		if o.LastReceivedData[nodeIdx].DataType == ua.TypeIDDateTime {
 			if t, ok := d.Value.Value().(time.Time); ok {
 				o.LastReceivedData[nodeIdx].Value = t.Format(o.Config.TimestampFormat)
