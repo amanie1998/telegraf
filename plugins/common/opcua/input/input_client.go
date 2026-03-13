@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 
 	"github.com/gopcua/opcua/ua"
+	gopcua "github.com/gopcua/opcua"
 
 	"github.com/influxdata/telegraf"
 	"github.com/influxdata/telegraf/config"
@@ -403,36 +404,24 @@ func (o *OpcUAInputClient) UpdateNodeValue(nodeIdx int, d *ua.DataValue) {
 		return
 	}
 
-		if d.Value != nil {
-		o.Log.Debugf("Variant debug: node=%q variantType=%v valueType=%T value=%#v",
-			o.NodeMetricMapping[nodeIdx].Tag.FieldName,
-			d.Value.Type(),
-			d.Value.Value(),
-			d.Value.Value(),
-		)
-
+	if d.Value != nil {
 		o.LastReceivedData[nodeIdx].DataType = d.Value.Type()
 		o.LastReceivedData[nodeIdx].Value = d.Value.Value()
 
 		switch v := o.LastReceivedData[nodeIdx].Value.(type) {
 		case *ua.ExtensionObject:
-			o.Log.Debugf("UpdateNodeValue EO(ptr): node=%q encodingMask=%d typeId=%v valueType=%T value=%#v valueIsNil=%v",
-				o.NodeMetricMapping[nodeIdx].Tag.FieldName,
-				v.EncodingMask,
-				v.TypeID,
-				v.Value,
-				v.Value,
-				v.Value == nil,
-			)
+			if _, ok := v.Value.([]byte); ok && v.TypeID != nil && v.TypeID.NodeID != nil {
+				if decoded, err := gopcua.DecodeExtensionObjectDynamically(context.Background(), o.Client, v); err == nil {
+					o.LastReceivedData[nodeIdx].Value = decoded
+				}
+			}
 		case ua.ExtensionObject:
-			o.Log.Debugf("UpdateNodeValue EO(val): node=%q encodingMask=%d typeId=%v valueType=%T value=%#v valueIsNil=%v",
-				o.NodeMetricMapping[nodeIdx].Tag.FieldName,
-				v.EncodingMask,
-				v.TypeID,
-				v.Value,
-				v.Value,
-				v.Value == nil,
-			)
+			if _, ok := v.Value.([]byte); ok && v.TypeID != nil && v.TypeID.NodeID != nil {
+				vv := v
+				if decoded, err := gopcua.DecodeExtensionObjectDynamically(context.Background(), o.Client, &vv); err == nil {
+					o.LastReceivedData[nodeIdx].Value = decoded
+				}
+			}
 		}
 
 		if o.LastReceivedData[nodeIdx].DataType == ua.TypeIDDateTime {
@@ -441,6 +430,7 @@ func (o *OpcUAInputClient) UpdateNodeValue(nodeIdx int, d *ua.DataValue) {
 			}
 		}
 	}
+
 	o.LastReceivedData[nodeIdx].ServerTime = d.ServerTimestamp
 	o.LastReceivedData[nodeIdx].SourceTime = d.SourceTimestamp
 }
@@ -484,11 +474,22 @@ func (o *OpcUAInputClient) MetricForNode(nodeIdx int) telegraf.Metric {
 
 	val := o.LastReceivedData[nodeIdx].Value
 
-	if eo, ok := val.(*ua.ExtensionObject); ok {
-		fields[nmm.Tag.FieldName] = extensionObjectToJSON(eo)
-	} else {
+	switch v := val.(type) {
+	case *ua.ExtensionObject:
+		fields[nmm.Tag.FieldName] = extensionObjectToJSON(v)
+	case ua.ExtensionObject:
+		fields[nmm.Tag.FieldName] = extensionObjectToJSON(&v)
+	case map[string]any:
+		js, err := json.Marshal(v)
+		if err != nil {
+			fields[nmm.Tag.FieldName] = fmt.Sprintf("%v", v)
+		} else {
+			fields[nmm.Tag.FieldName] = string(js)
+		}
+	default:
 		fields[nmm.Tag.FieldName] = val
 	}
+
 	fields["Quality"] = strings.TrimSpace(o.LastReceivedData[nodeIdx].Quality.Error())
 	if choice.Contains("DataType", o.Config.OptionalFields) {
 		fields["DataType"] = strings.Replace(o.LastReceivedData[nodeIdx].DataType.String(), "TypeID", "", 1)

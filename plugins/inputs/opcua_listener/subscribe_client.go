@@ -222,13 +222,8 @@ func (o *SubscribeClient) processReceivedNotifications() {
 					o.UpdateNodeValue(i, monitoredItemNotif.Value)
 					o.Log.Debugf("Data change notification: node %q value changed from %v to %v",
 						o.NodeIDs[i].String(), oldValue, o.LastReceivedData[i].Value)
-					if eo, ok := o.LastReceivedData[i].Value.(*ua.ExtensionObject); ok {
-						o.Log.Debugf("ExtensionObject debug: node=%q encodingMask=%d typeId=%v valueType=%T valueIsNil=%v",
-							o.NodeIDs[i].String(), eo.EncodingMask, eo.TypeID, eo.Value, eo.Value == nil)
-					}
 					o.metrics <- o.MetricForNode(i)
 				}
-
 			default:
 				o.Log.Warnf("Received notification has unexpected type %s", reflect.TypeOf(res.Value))
 			}
